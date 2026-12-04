@@ -20,7 +20,7 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, OrdinalEncoder, StandardScaler
 
 # ==============================================================================
 # CẤU HÌNH TRANG & CSS TỐI GIẢN SẠCH ĐẸP
@@ -139,8 +139,12 @@ def train_logistic_model(df_model: pd.DataFrame):
         ]
     )
 
+    # pandas 3.x trả về view read-only khi cắt 1 cột -> copy sang mảng writable cho SimpleImputer (sklearn 1.3)
+    to_writable = FunctionTransformer(lambda x: x.to_numpy(copy=True), feature_names_out="one-to-one")
+
     nominal_mode_transformer = Pipeline(
         steps=[
+            ("copy", to_writable),
             ("imputer", SimpleImputer(strategy="most_frequent")),
             ("encoder", OneHotEncoder(handle_unknown="ignore")),
         ]
