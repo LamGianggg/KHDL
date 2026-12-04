@@ -32,14 +32,8 @@ RANDOM_STATE = 42
 
 NUMERICAL_FEATURES = ["city_development_index", "training_hours"]
 ORDINAL_FEATURES = ["education_level", "experience"]
-NOMINAL_MODE_FEATURES = ["enrolled_university"]
-CATEGORICAL_FEATURES = [
-    "last_new_job",
-    "relevent_experience",
-    "major_discipline",
-    "company_size",
-    "company_type",
-]
+NOMINAL_MODE_FEATURES = ["enrolled_university", "last_new_job", "relevent_experience"]
+CATEGORICAL_FEATURES = ["company_type", "company_size", "major_discipline"]
 ALL_FEATURES = NUMERICAL_FEATURES + ORDINAL_FEATURES + NOMINAL_MODE_FEATURES + CATEGORICAL_FEATURES
 
 EDU_ORDER = ["Primary School", "High School", "Graduate", "Masters", "Phd"]
@@ -129,7 +123,6 @@ def train_logistic_model(df_model: pd.DataFrame):
     model = Pipeline([
         ("preprocessor", preprocessor),
         ("classifier", LogisticRegression(
-            class_weight="balanced",
             solver="liblinear",
             C=1.0,
             max_iter=2000,
@@ -551,7 +544,12 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
             alt.Chart(top_coef_df)
             .mark_bar(cornerRadiusEnd=3)
             .encode(
-                y=alt.Y("Feature:N", sort=top_coef_df["Feature"].tolist(), title="Đặc trưng sau mã hóa"),
+                y=alt.Y(
+                    "Feature:N",
+                    sort=top_coef_df["Feature"].tolist(),
+                    title="Đặc trưng sau mã hóa",
+                    axis=alt.Axis(labelLimit=350),
+                ),
                 x=alt.X("Coefficient:Q", title="Hệ số Beta (β)"),
                 color=alt.Color(
                     "Hướng tác động:N",
@@ -624,7 +622,12 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
             alt.Chart(active_contrib)
             .mark_bar(cornerRadiusEnd=3)
             .encode(
-                y=alt.Y("Feature:N", sort=active_contrib["Feature"].tolist(), title="Đặc trưng"),
+                y=alt.Y(
+                    "Feature:N",
+                    sort=active_contrib["Feature"].tolist(),
+                    title="Đặc trưng",
+                    axis=alt.Axis(labelLimit=350),
+                ),
                 x=alt.X("Contribution (Beta * X):Q", title="Mức đóng góp (Beta × X)"),
                 color=alt.Color(
                     "Tác động:N",
