@@ -1,5 +1,9 @@
-﻿import math
+﻿"""HR Analytics Dashboard (Streamlit) sử dụng mô hình Logistic Regression."""
+
+import html
+import math
 from pathlib import Path
+from string import Template
 
 import altair as alt
 import numpy as np
@@ -22,49 +26,8 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, OrdinalEncoder, StandardScaler
 
-# ==============================================================================
-# CẤU HÌNH TRANG & CSS TỐI GIẢN SẠCH ĐẸP
-# ==============================================================================
-st.set_page_config(
-    page_title="HR Analytics — Logistic Regression Dashboard",
-    page_icon="📊",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
-st.markdown(
-    """
-    <style>
-        .section-card {
-            background-color: #ffffff;
-            border: 1px solid #e6e9ef;
-            border-radius: 10px;
-            padding: 16px 20px;
-            margin-bottom: 12px;
-        }
-        .section-title {
-            font-size: 1.15rem;
-            font-weight: 700;
-            color: #1b263b;
-            margin-bottom: 4px;
-        }
-        .section-desc {
-            font-size: 0.92rem;
-            color: #5c677d;
-            margin-bottom: 0;
-        }
-        .metric-highlight {
-            background: #f8fafc;
-            border-left: 4px solid #2b5c8f;
-            padding: 12px 16px;
-            border-radius: 6px;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 BASE_DIR = Path(__file__).resolve().parent
+WEB_DIR = BASE_DIR / "web"
 RANDOM_STATE = 42
 
 NUMERICAL_FEATURES = ["city_development_index", "training_hours"]
@@ -83,34 +46,49 @@ EDU_ORDER = ["Primary School", "High School", "Graduate", "Masters", "Phd"]
 EXP_ORDER = ["<1"] + [str(i) for i in range(1, 21)] + [">20"]
 JOB_ORDER = ["never", "1", "2", "3", "4", ">4"]
 
+PAGES = {
+    "01 — Tổng quan dữ liệu": ("01 — Tổng quan dữ liệu", "Thống kê số lượng ứng viên, tỷ lệ hai lớp và các chỉ số mô hình Logistic Regression."),
+    "02 — Phân tích dữ liệu": ("02 — Phân tích dữ liệu", "Biểu đồ tương tác, bộ lọc theo kinh nghiệm, học vấn, công ty và các đặc trưng khác."),
+    "03 — Dự đoán ứng viên": ("03 — Dự đoán ứng viên", "Nhập hồ sơ ứng viên, nhấn dự đoán và nhận kết quả xác suất từ mô hình Logistic Regression."),
+    "04 — Giải thích mô hình": ("04 — Giải thích mô hình", "Hiển thị hệ số Beta, đóng góp của từng đặc trưng và giải thích kết quả cá nhân."),
+}
 
-# ==============================================================================
-# TẢI DỮ LIỆU & HUẤN LUYỆN MÔ HÌNH ĐÚNG THEO NOTEBOOK.IPYNB
-# ==============================================================================
+
+def load_web_asset(filename: str) -> str:
+    """Đọc file tĩnh trong thư mục web/."""
+    return (WEB_DIR / filename).read_text(encoding="utf-8")
+
+
+def render_html(template_name: str, **context: object) -> None:
+    """Render template HTML với các giá trị đã escape an toàn."""
+    safe_ctx = {k: html.escape(str(v)) for k, v in context.items()}
+    markup = Template(load_web_asset(template_name)).safe_substitute(safe_ctx)
+    st.markdown(markup, unsafe_allow_html=True)
+
+
 @st.cache_data
 def load_data():
-    candidates = [
-        BASE_DIR / "notebooks" / "aug_train.csv",
-        BASE_DIR / "aug_train.csv",
-    ]
+    """Đọc aug_train.csv và chuẩn hóa các cột dùng cho mô hình."""
+    candidates = [BASE_DIR / "aug_train.csv", BASE_DIR / "data" / "aug_train.csv"]
     data_path = next((p for p in candidates if p.exists()), None)
     if data_path is None:
-        raise FileNotFoundError("Không tìm thấy file aug_train.csv!")
+        st.error("Không tìm thấy file dữ liệu `aug_train.csv`.")
+        st.stop()
 
     df = pd.read_csv(data_path, sep=";")
-    # Làm sạch nhất quán nếu file CSV có giá trị Excel Việt hóa
     if "company_size" in df.columns:
         df["company_size"] = df["company_size"].replace(
             {"Thg10-49": "10-49", "Oct-49": "10-49", "10/49": "10-49"}
         )
 
-    columns_to_drop = [c for c in ["enrollee_id", "city", "gender"] if c in df.columns]
-    df_model = df.drop(columns=columns_to_drop).copy()
+    drop_cols = [c for c in ["enrollee_id", "city", "gender"] if c in df.columns]
+    df_model = df.drop(columns=drop_cols).copy()
     return df, df_model, str(data_path)
 
 
 @st.cache_resource
 def train_logistic_model(df_model: pd.DataFrame):
+    """Huấn luyện Pipeline tiền xử lý + Logistic Regression trên tập Train 80%."""
     X = df_model.drop(columns=["target"])
     y = df_model["target"].astype(int)
 
@@ -118,70 +96,46 @@ def train_logistic_model(df_model: pd.DataFrame):
         X, y, test_size=0.20, random_state=RANDOM_STATE, stratify=y
     )
 
-    numerical_transformer = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
-        ]
-    )
-
-    ordinal_transformer = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="most_frequent")),
-            (
-                "encoder",
-                OrdinalEncoder(
-                    categories=[EDU_ORDER, EXP_ORDER],
-                    handle_unknown="use_encoded_value",
-                    unknown_value=-1,
-                ),
-            ),
-        ]
-    )
-
+    numerical_transformer = Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", StandardScaler()),
+    ])
+    ordinal_transformer = Pipeline([
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        ("encoder", OrdinalEncoder(
+            categories=[EDU_ORDER, EXP_ORDER],
+            handle_unknown="use_encoded_value",
+            unknown_value=-1,
+        )),
+    ])
     # pandas 3.x trả về view read-only khi cắt 1 cột -> copy sang mảng writable cho SimpleImputer (sklearn 1.3)
-    to_writable = FunctionTransformer(lambda x: x.to_numpy(copy=True), feature_names_out="one-to-one")
+    nominal_mode_transformer = Pipeline([
+        ("copy", FunctionTransformer(lambda x: x.to_numpy(copy=True), feature_names_out="one-to-one")),
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        ("encoder", OneHotEncoder(handle_unknown="ignore")),
+    ])
+    categorical_transformer = Pipeline([
+        ("imputer", SimpleImputer(strategy="constant", fill_value="Missing")),
+        ("encoder", OneHotEncoder(handle_unknown="ignore")),
+    ])
 
-    nominal_mode_transformer = Pipeline(
-        steps=[
-            ("copy", to_writable),
-            ("imputer", SimpleImputer(strategy="most_frequent")),
-            ("encoder", OneHotEncoder(handle_unknown="ignore")),
-        ]
-    )
+    preprocessor = ColumnTransformer([
+        ("num", numerical_transformer, NUMERICAL_FEATURES),
+        ("ord", ordinal_transformer, ORDINAL_FEATURES),
+        ("nom_mode", nominal_mode_transformer, NOMINAL_MODE_FEATURES),
+        ("cat", categorical_transformer, CATEGORICAL_FEATURES),
+    ])
 
-    categorical_transformer = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="constant", fill_value="Missing")),
-            ("encoder", OneHotEncoder(handle_unknown="ignore")),
-        ]
-    )
-
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ("num", numerical_transformer, NUMERICAL_FEATURES),
-            ("ord", ordinal_transformer, ORDINAL_FEATURES),
-            ("nom_mode", nominal_mode_transformer, NOMINAL_MODE_FEATURES),
-            ("cat", categorical_transformer, CATEGORICAL_FEATURES),
-        ]
-    )
-
-    model = Pipeline(
-        steps=[
-            ("preprocessor", preprocessor),
-            (
-                "classifier",
-                LogisticRegression(
-                    class_weight="balanced",
-                    solver="liblinear",
-                    C=1.0,
-                    max_iter=2000,
-                    random_state=RANDOM_STATE,
-                ),
-            ),
-        ]
-    )
-
+    model = Pipeline([
+        ("preprocessor", preprocessor),
+        ("classifier", LogisticRegression(
+            class_weight="balanced",
+            solver="liblinear",
+            C=1.0,
+            max_iter=2000,
+            random_state=RANDOM_STATE,
+        )),
+    ])
     model.fit(X_train, y_train)
 
     y_pred = model.predict(X_test)
@@ -205,14 +159,11 @@ def train_logistic_model(df_model: pd.DataFrame):
     intercept = float(model.named_steps["classifier"].intercept_[0])
 
     coef_df = (
-        pd.DataFrame(
-            {
-                "Feature": feature_names,
-                "Coefficient": betas,
-                "Abs_Coefficient": np.abs(betas),
-                "Odds_Ratio": np.exp(betas),
-            }
-        )
+        pd.DataFrame({
+            "Feature": feature_names,
+            "Coefficient": betas,
+            "Abs_Coefficient": np.abs(betas),
+        })
         .sort_values("Coefficient", ascending=False)
         .reset_index(drop=True)
     )
@@ -221,6 +172,7 @@ def train_logistic_model(df_model: pd.DataFrame):
 
 
 def explain_single_candidate(model: Pipeline, X_sample: pd.DataFrame):
+    """Tính đóng góp từng biến (Beta_i * X_i), Z và xác suất Sigmoid cho 1 hồ sơ."""
     prep = model.named_steps["preprocessor"]
     clf = model.named_steps["classifier"]
 
@@ -236,72 +188,49 @@ def explain_single_candidate(model: Pipeline, X_sample: pd.DataFrame):
     prob = 1.0 / (1.0 + math.exp(-z))
     pred = int(model.predict(X_sample)[0])
 
-    table = pd.DataFrame(
-        {
-            "Feature": feature_names,
-            "Feature Value (X)": x_values,
-            "Coefficient (Beta)": betas,
-            "Contribution (Beta * X)": contributions,
-            "Abs_Contribution": np.abs(contributions),
-        }
-    )
+    table = pd.DataFrame({
+        "Feature": feature_names,
+        "Feature Value (X)": x_values,
+        "Coefficient (Beta)": betas,
+        "Contribution (Beta * X)": contributions,
+        "Abs_Contribution": np.abs(contributions),
+    })
     return beta_0, z, prob, pred, table
 
 
-# ==============================================================================
-# KHỞI TẠO DỮ LIỆU & MÔ HÌNH
-# ==============================================================================
-df_raw, df_model, data_source_path = load_data()
-model, X_train, X_test, y_train, y_test, metrics, roc_df, coef_df, beta_0 = train_logistic_model(df_model)
-
-# ==============================================================================
-# SIDEBAR ĐIỀU HƯỚNG
-# ==============================================================================
-st.sidebar.title("📊 HR Analytics Dashboard")
-st.sidebar.caption("Mô hình: Logistic Regression (`notebook.ipynb`)")
-
-PAGES = [
-    "01 — Tổng quan dữ liệu",
-    "02 — Phân tích dữ liệu",
-    "03 — Dự đoán ứng viên",
-    "04 — Giải thích mô hình",
-]
-selected_page = st.sidebar.radio("Chọn phân hệ", PAGES)
-
-st.sidebar.markdown("---")
-st.sidebar.markdown(
-    """
-    **Cấu trúc 4 phân hệ:**
-    - **01 — Tổng quan dữ liệu:** Thống kê ứng viên, tỷ lệ 2 lớp & chỉ số mô hình.
-    - **02 — Phân tích dữ liệu:** Biểu đồ tương tác & bộ lọc đa chiều.
-    - **03 — Dự đoán ứng viên:** Nhập hồ sơ & nhận xác suất dự đoán.
-    - **04 — Giải thích mô hình:** Hệ số Beta, Odds Ratio & giải thích cá nhân.
-    """
-)
-st.sidebar.caption(f"Nguồn dữ liệu: `{Path(data_source_path).name}` ({len(df_model):,} dòng)")
+def plot_group_rate_bar(df: pd.DataFrame, group_col: str, label_title: str, color: str) -> alt.Chart:
+    """Vẽ biểu đồ cột ngang thể hiện tỷ lệ gia nhập (%) theo nhóm phân loại."""
+    agg_df = (
+        df.groupby(group_col, as_index=False)
+        .agg(So_luong=("target", "count"), Ty_le=("target", lambda s: round(s.mean() * 100, 2)))
+        .sort_values("Ty_le", ascending=False)
+    )
+    return (
+        alt.Chart(agg_df)
+        .mark_bar(color=color, cornerRadiusEnd=4)
+        .encode(
+            y=alt.Y(f"{group_col}:N", sort="-x", title=label_title),
+            x=alt.X("Ty_le:Q", title="Tỷ lệ gia nhập doanh nghiệp (%)"),
+            tooltip=[group_col, "So_luong", "Ty_le"],
+        )
+        .properties(height=280)
+    )
 
 
-# ==============================================================================
-# PHÂN HỆ 01 — TỔNG QUAN DỮ LIỆU
-# ==============================================================================
-if selected_page == "01 — Tổng quan dữ liệu":
-    st.title("01 — Tổng quan dữ liệu")
-    st.caption("Thống kê số lượng ứng viên, tỷ lệ hai lớp và các chỉ số mô hình Logistic Regression.")
-
+def render_page_01(df_model: pd.DataFrame, metrics: dict, roc_df: pd.DataFrame, test_count: int) -> None:
     total_rows = len(df_model)
     stay_count = int((df_model["target"] == 0).sum())
     leave_count = int((df_model["target"] == 1).sum())
     stay_pct = stay_count / total_rows * 100
     leave_pct = leave_count / total_rows * 100
-    total_missing = int(df_model.isna().sum().sum())
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Tổng số ứng viên", f"{total_rows:,}", f"{df_model.shape[1]-1} đặc trưng đầu vào")
-    c2.metric("Không gia nhập doanh nghiệp (Target = 0)", f"{stay_count:,}", f"{stay_pct:.1f}%")
-    c3.metric("Có gia nhập doanh nghiệp (Target = 1)", f"{leave_count:,}", f"{leave_pct:.1f}%")
-    c4.metric("Tổng giá trị thiếu (NaN)", f"{total_missing:,}", f"0 dòng trùng lặp")
+    c1.metric("Tổng số ứng viên", f"{total_rows:,}", f"{df_model.shape[1] - 1} đặc trưng đầu vào")
+    c2.metric("Không gia nhập doanh nghiệp (0)", f"{stay_count:,}", f"{stay_pct:.1f}%")
+    c3.metric("Có gia nhập doanh nghiệp (1)", f"{leave_count:,}", f"{leave_pct:.1f}%")
+    c4.metric("Tổng giá trị thiếu (NaN)", f"{int(df_model.isna().sum().sum()):,}", "0 dòng trùng lặp")
 
-    st.markdown("### Hiệu năng mô hình Logistic Regression (Tập Test 20% — 3,832 ứng viên)")
+    st.markdown(f"### Hiệu năng mô hình Logistic Regression (Tập Test 20% — {test_count:,} ứng viên)")
     m1, m2, m3, m4, m5, m6 = st.columns(6)
     m1.metric("ROC-AUC", f"{metrics['roc_auc']:.4f}")
     m2.metric("PR-AUC", f"{metrics['pr_auc']:.4f}")
@@ -315,13 +244,11 @@ if selected_page == "01 — Tổng quan dữ liệu":
 
     with col_left:
         st.subheader("Tỷ lệ hai lớp (Class Imbalance)")
-        target_df = pd.DataFrame(
-            {
-                "Nhãn": ["Không gia nhập (0)", "Có gia nhập (1)"],
-                "Số lượng": [stay_count, leave_count],
-                "Tỷ lệ (%)": [round(stay_pct, 2), round(leave_pct, 2)],
-            }
-        )
+        target_df = pd.DataFrame({
+            "Nhãn": ["Không gia nhập (0)", "Có gia nhập (1)"],
+            "Số lượng": [stay_count, leave_count],
+            "Tỷ lệ (%)": [round(stay_pct, 2), round(leave_pct, 2)],
+        })
         chart_target = (
             alt.Chart(target_df)
             .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6)
@@ -338,14 +265,12 @@ if selected_page == "01 — Tổng quan dữ liệu":
     with col_mid:
         st.subheader("Ma trận nhầm lẫn (Confusion Matrix)")
         cm = metrics["cm"]
-        cm_df = pd.DataFrame(
-            [
-                {"Thực tế": "Không gia nhập (0)", "Dự đoán": "Không gia nhập (0)", "Số lượng": int(cm[0, 0])},
-                {"Thực tế": "Không gia nhập (0)", "Dự đoán": "Có gia nhập (1)", "Số lượng": int(cm[0, 1])},
-                {"Thực tế": "Có gia nhập (1)", "Dự đoán": "Không gia nhập (0)", "Số lượng": int(cm[1, 0])},
-                {"Thực tế": "Có gia nhập (1)", "Dự đoán": "Có gia nhập (1)", "Số lượng": int(cm[1, 1])},
-            ]
-        )
+        cm_df = pd.DataFrame([
+            {"Thực tế": "Không gia nhập (0)", "Dự đoán": "Không gia nhập (0)", "Số lượng": int(cm[0, 0])},
+            {"Thực tế": "Không gia nhập (0)", "Dự đoán": "Có gia nhập (1)", "Số lượng": int(cm[0, 1])},
+            {"Thực tế": "Có gia nhập (1)", "Dự đoán": "Không gia nhập (0)", "Số lượng": int(cm[1, 0])},
+            {"Thực tế": "Có gia nhập (1)", "Dự đoán": "Có gia nhập (1)", "Số lượng": int(cm[1, 1])},
+        ])
         base_cm = alt.Chart(cm_df).encode(
             x=alt.X("Dự đoán:N", sort=["Không gia nhập (0)", "Có gia nhập (1)"]),
             y=alt.Y("Thực tế:N", sort=["Không gia nhập (0)", "Có gia nhập (1)"]),
@@ -371,130 +296,83 @@ if selected_page == "01 — Tổng quan dữ liệu":
                 tooltip=[alt.Tooltip("FPR:Q", format=".3f"), alt.Tooltip("TPR:Q", format=".3f")],
             )
         )
-        diag_df = pd.DataFrame({"x": [0, 1], "y": [0, 1]})
-        diag_line = (
-            alt.Chart(diag_df)
-            .mark_line(color="gray", strokeDash=[5, 5])
-            .encode(x="x:Q", y="y:Q")
-        )
+        diag_line = alt.Chart(pd.DataFrame({"x": [0, 1], "y": [0, 1]})).mark_line(
+            color="gray", strokeDash=[5, 5]
+        ).encode(x="x:Q", y="y:Q")
         st.altair_chart((roc_line + diag_line).properties(height=300), width="stretch")
 
     tab_preview, tab_missing = st.tabs(["Xem trước dữ liệu (10 dòng đầu)", "Thống kê giá trị thiếu (Missing Values)"])
     with tab_preview:
         st.dataframe(df_model.head(10), width="stretch")
     with tab_missing:
-        missing_summary = pd.DataFrame(
-            {
-                "Số lượng thiếu": df_model.isna().sum(),
-                "Tỷ lệ thiếu (%)": (df_model.isna().mean() * 100).round(2),
-            }
-        ).sort_values("Tỷ lệ thiếu (%)", ascending=False)
+        missing_summary = pd.DataFrame({
+            "Số lượng thiếu": df_model.isna().sum(),
+            "Tỷ lệ thiếu (%)": (df_model.isna().mean() * 100).round(2),
+        }).sort_values("Tỷ lệ thiếu (%)", ascending=False)
         st.dataframe(missing_summary, width="stretch")
 
 
-# ==============================================================================
-# PHÂN HỆ 02 — PHÂN TÍCH DỮ LIỆU
-# ==============================================================================
-elif selected_page == "02 — Phân tích dữ liệu":
-    st.title("02 — Phân tích dữ liệu")
-    st.caption("Biểu đồ tương tác, bộ lọc theo kinh nghiệm, học vấn, công ty và các đặc trưng khác.")
-
+def render_page_02(df_model: pd.DataFrame) -> None:
     df_eda = df_model.copy()
     for col in ORDINAL_FEATURES + NOMINAL_MODE_FEATURES + CATEGORICAL_FEATURES:
         df_eda[col] = df_eda[col].fillna("Chưa khai báo (Missing)")
 
-    with st.expander("🎛️ Bộ lọc dữ liệu tương tác", expanded=True):
+    with st.expander("Bộ lọc dữ liệu tương tác", expanded=True):
         f1, f2, f3 = st.columns(3)
         with f1:
             edu_opts = sorted(df_eda["education_level"].unique().tolist())
             sel_edu = st.multiselect("Học vấn (`education_level`)", edu_opts, default=edu_opts)
-
             exp_opts = [e for e in EXP_ORDER if e in df_eda["experience"].unique()] + (
                 ["Chưa khai báo (Missing)"] if "Chưa khai báo (Missing)" in df_eda["experience"].unique() else []
             )
             sel_exp = st.multiselect("Kinh nghiệm (`experience`)", exp_opts, default=exp_opts)
-
         with f2:
             csize_opts = sorted(df_eda["company_size"].unique().tolist())
             sel_csize = st.multiselect("Quy mô công ty (`company_size`)", csize_opts, default=csize_opts)
-
             ctype_opts = sorted(df_eda["company_type"].unique().tolist())
             sel_ctype = st.multiselect("Loại hình công ty (`company_type`)", ctype_opts, default=ctype_opts)
-
         with f3:
             univ_opts = sorted(df_eda["enrolled_university"].unique().tolist())
             sel_univ = st.multiselect("Tình trạng học ĐH (`enrolled_university`)", univ_opts, default=univ_opts)
-
             cdi_min = float(df_eda["city_development_index"].min())
             cdi_max = float(df_eda["city_development_index"].max())
             sel_cdi = st.slider("Chỉ số phát triển thành phố (`CDI`)", cdi_min, cdi_max, (cdi_min, cdi_max), step=0.01)
 
     filtered = df_eda[
-        (df_eda["education_level"].isin(sel_edu))
-        & (df_eda["experience"].isin(sel_exp))
-        & (df_eda["company_size"].isin(sel_csize))
-        & (df_eda["company_type"].isin(sel_ctype))
-        & (df_eda["enrolled_university"].isin(sel_univ))
-        & (df_eda["city_development_index"].between(sel_cdi[0], sel_cdi[1]))
+        df_eda["education_level"].isin(sel_edu)
+        & df_eda["experience"].isin(sel_exp)
+        & df_eda["company_size"].isin(sel_csize)
+        & df_eda["company_type"].isin(sel_ctype)
+        & df_eda["enrolled_university"].isin(sel_univ)
+        & df_eda["city_development_index"].between(sel_cdi[0], sel_cdi[1])
     ].copy()
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Số ứng viên sau lọc", f"{len(filtered):,}", f"{len(filtered)/len(df_eda)*100:.1f}% tổng mẫu")
-    if len(filtered) > 0:
-        leave_rate_flt = filtered["target"].mean() * 100
-        base_rate = df_eda["target"].mean() * 100
-        k2.metric("Tỷ lệ gia nhập DN (Nhóm lọc)", f"{leave_rate_flt:.1f}%", f"{leave_rate_flt - base_rate:+.1f}% so với TB chung")
-        k3.metric("CDI trung bình", f"{filtered['city_development_index'].mean():.3f}")
-        k4.metric("Giờ đào tạo trung bình", f"{filtered['training_hours'].mean():.1f} giờ")
-    else:
+    if filtered.empty:
         st.warning("Không có ứng viên nào khớp với bộ lọc hiện tại. Hãy nới rộng bộ lọc ở trên.")
-        st.stop()
+        return
+
+    k1, k2, k3, k4 = st.columns(4)
+    leave_rate_flt = filtered["target"].mean() * 100
+    base_rate = df_eda["target"].mean() * 100
+    k1.metric("Số ứng viên sau lọc", f"{len(filtered):,}", f"{len(filtered) / len(df_eda) * 100:.1f}% tổng mẫu")
+    k2.metric("Tỷ lệ gia nhập DN (Nhóm lọc)", f"{leave_rate_flt:.1f}%", f"{leave_rate_flt - base_rate:+.1f}% so với TB chung")
+    k3.metric("CDI trung bình", f"{filtered['city_development_index'].mean():.3f}")
+    k4.metric("Giờ đào tạo trung bình", f"{filtered['training_hours'].mean():.1f} giờ")
 
     col_a, col_b = st.columns(2)
     with col_a:
         st.subheader("Tỷ lệ gia nhập doanh nghiệp theo Học vấn")
-        edu_agg = (
-            filtered.groupby("education_level", as_index=False)
-            .agg(So_luong=("target", "count"), Ty_le_doi_viec=("target", lambda s: round(s.mean() * 100, 2)))
-            .sort_values("Ty_le_doi_viec", ascending=False)
-        )
-        chart_edu = (
-            alt.Chart(edu_agg)
-            .mark_bar(color="#2b5c8f", cornerRadiusEnd=4)
-            .encode(
-                y=alt.Y("education_level:N", sort="-x", title="Học vấn"),
-                x=alt.X("Ty_le_doi_viec:Q", title="Tỷ lệ gia nhập doanh nghiệp (%)"),
-                tooltip=["education_level", "So_luong", "Ty_le_doi_viec"],
-            )
-            .properties(height=280)
-        )
-        st.altair_chart(chart_edu, width="stretch")
-
+        st.altair_chart(plot_group_rate_bar(filtered, "education_level", "Học vấn", "#2b5c8f"), width="stretch")
     with col_b:
         st.subheader("Tỷ lệ gia nhập doanh nghiệp theo Quy mô công ty")
-        cs_agg = (
-            filtered.groupby("company_size", as_index=False)
-            .agg(So_luong=("target", "count"), Ty_le_doi_viec=("target", lambda s: round(s.mean() * 100, 2)))
-            .sort_values("Ty_le_doi_viec", ascending=False)
-        )
-        chart_cs = (
-            alt.Chart(cs_agg)
-            .mark_bar(color="#d95f02", cornerRadiusEnd=4)
-            .encode(
-                y=alt.Y("company_size:N", sort="-x", title="Quy mô công ty"),
-                x=alt.X("Ty_le_doi_viec:Q", title="Tỷ lệ gia nhập doanh nghiệp (%)"),
-                tooltip=["company_size", "So_luong", "Ty_le_doi_viec"],
-            )
-            .properties(height=280)
-        )
-        st.altair_chart(chart_cs, width="stretch")
+        st.altair_chart(plot_group_rate_bar(filtered, "company_size", "Quy mô công ty", "#d95f02"), width="stretch")
 
     col_c, col_d = st.columns(2)
     with col_c:
         st.subheader("Tỷ lệ gia nhập doanh nghiệp theo Số năm kinh nghiệm")
-        exp_agg = (
-            filtered.groupby("experience", as_index=False)
-            .agg(So_luong=("target", "count"), Ty_le_doi_viec=("target", lambda s: round(s.mean() * 100, 2)))
+        exp_agg = filtered.groupby("experience", as_index=False).agg(
+            So_luong=("target", "count"),
+            Ty_le=("target", lambda s: round(s.mean() * 100, 2)),
         )
         exp_sort = [e for e in EXP_ORDER if e in exp_agg["experience"].values] + ["Chưa khai báo (Missing)"]
         chart_exp = (
@@ -502,8 +380,8 @@ elif selected_page == "02 — Phân tích dữ liệu":
             .mark_line(point=True, color="#1b9e77", strokeWidth=2.5)
             .encode(
                 x=alt.X("experience:N", sort=exp_sort, title="Số năm kinh nghiệm"),
-                y=alt.Y("Ty_le_doi_viec:Q", title="Tỷ lệ gia nhập doanh nghiệp (%)"),
-                tooltip=["experience", "So_luong", "Ty_le_doi_viec"],
+                y=alt.Y("Ty_le:Q", title="Tỷ lệ gia nhập doanh nghiệp (%)"),
+                tooltip=["experience", "So_luong", "Ty_le"],
             )
             .properties(height=300)
         )
@@ -528,40 +406,36 @@ elif selected_page == "02 — Phân tích dữ liệu":
         )
         st.altair_chart(chart_cdi, width="stretch")
 
-    with st.expander("📄 Xem bảng dữ liệu chi tiết sau lọc (tối đa 200 dòng đầu)"):
+    with st.expander("Xem bảng dữ liệu chi tiết sau lọc (tối đa 200 dòng đầu)"):
         st.dataframe(filtered.head(200), width="stretch")
 
 
-# ==============================================================================
-# PHÂN HỆ 03 — DỰ ĐOÁN ỨNG VIÊN
-# ==============================================================================
-elif selected_page == "03 — Dự đoán ứng viên":
-    st.title("03 — Dự đoán ứng viên")
-    st.caption("Nhập hồ sơ ứng viên, nhấn dự đoán và nhận kết quả xác suất từ mô hình Logistic Regression.")
-
-    # Hỗ trợ nạp nhanh một ứng viên mẫu từ tập Test
+def render_page_03(model: Pipeline, X_test: pd.DataFrame) -> None:
     col_preset1, col_preset2 = st.columns([2, 3])
     with col_preset1:
-        sample_idx_pick = st.number_input("Hoặc nạp nhanh hồ sơ từ tập Test (chỉ số dòng):", min_value=0, max_value=len(X_test) - 1, value=0, step=1)
+        sample_idx_pick = st.number_input(
+            "Hoặc nạp nhanh hồ sơ từ tập Test (chỉ số dòng):",
+            min_value=0,
+            max_value=len(X_test) - 1,
+            value=0,
+            step=1,
+        )
     with col_preset2:
         st.write("")
         st.write("")
-        if st.button("📥 Nạp hồ sơ mẫu từ tập Test"):
+        if st.button("Nạp hồ sơ mẫu từ tập Test"):
             row_sample = X_test.iloc[int(sample_idx_pick)]
             for col in ALL_FEATURES:
                 val = row_sample[col]
                 st.session_state[f"inp_{col}"] = None if pd.isna(val) else val
             st.toast(f"Đã nạp ứng viên #{sample_idx_pick} từ tập Test!")
 
-    # Giá trị mặc định
-    def get_default(col, fallback):
+    def get_default(col: str, fallback):
         key = f"inp_{col}"
-        if key in st.session_state and st.session_state[key] is not None:
-            return st.session_state[key]
-        return fallback
+        return st.session_state[key] if key in st.session_state and st.session_state[key] is not None else fallback
 
     with st.form("candidate_prediction_form"):
-        st.subheader("📝 Nhập thông tin hồ sơ ứng viên (10 đặc trưng)")
+        st.subheader("Nhập thông tin hồ sơ ứng viên (10 đặc trưng)")
         c1, c2 = st.columns(2)
 
         with c1:
@@ -616,25 +490,19 @@ elif selected_page == "03 — Dự đoán ứng viên":
         submitted = st.form_submit_button("Dự đoán xác suất gia nhập doanh nghiệp", type="primary", width="stretch")
 
     if submitted:
-        def clean_missing(v):
-            return np.nan if v == "(Thiếu / Missing)" else v
-
-        input_df = pd.DataFrame(
-            [
-                {
-                    "city_development_index": float(cdi_val),
-                    "training_hours": int(train_hrs),
-                    "education_level": clean_missing(edu_val),
-                    "experience": clean_missing(exp_val),
-                    "last_new_job": clean_missing(job_val),
-                    "relevent_experience": rel_val,
-                    "enrolled_university": clean_missing(univ_val),
-                    "major_discipline": clean_missing(major_val),
-                    "company_size": clean_missing(csize_val),
-                    "company_type": clean_missing(ctype_val),
-                }
-            ]
-        )
+        clean = lambda v: np.nan if v == "(Thiếu / Missing)" else v
+        input_df = pd.DataFrame([{
+            "city_development_index": float(cdi_val),
+            "training_hours": int(train_hrs),
+            "education_level": clean(edu_val),
+            "experience": clean(exp_val),
+            "last_new_job": clean(job_val),
+            "relevent_experience": rel_val,
+            "enrolled_university": clean(univ_val),
+            "major_discipline": clean(major_val),
+            "company_size": clean(csize_val),
+            "company_type": clean(ctype_val),
+        }])
 
         prob_leave = float(model.predict_proba(input_df)[0, 1])
         prob_stay = 1.0 - prob_leave
@@ -643,35 +511,28 @@ elif selected_page == "03 — Dự đoán ứng viên":
         st.session_state["last_candidate_df"] = input_df
         st.session_state["last_candidate_prob"] = prob_leave
 
-        st.markdown("### 📌 Kết quả dự đoán")
+        st.markdown("### Kết quả dự đoán")
         r1, r2, r3 = st.columns(3)
-        r1.metric("Xác suất CÓ GIA NHẬP DOANH NGHIỆP (Target = 1)", f"{prob_leave*100:.2f}%")
-        r2.metric("Xác suất KHÔNG GIA NHẬP DOANH NGHIỆP (Target = 0)", f"{prob_stay*100:.2f}%")
+        r1.metric("Xác suất CÓ GIA NHẬP DOANH NGHIỆP (Target = 1)", f"{prob_leave * 100:.2f}%")
+        r2.metric("Xác suất KHÔNG GIA NHẬP DOANH NGHIỆP (Target = 0)", f"{prob_stay * 100:.2f}%")
         r3.metric("Phân loại (Ngưỡng 0.50)", "CÓ GIA NHẬP (1)" if pred_cls == 1 else "KHÔNG GIA NHẬP (0)")
 
         st.progress(min(max(prob_leave, 0.0), 1.0))
+        render_html(
+            "prediction_summary.html",
+            label_text="Có gia nhập doanh nghiệp (1)" if pred_cls == 1 else "Không gia nhập doanh nghiệp (0)",
+            prob_pct=f"{prob_leave * 100:.2f}",
+            badge_class="join" if pred_cls == 1 else "",
+            badge_text="Target = 1" if pred_cls == 1 else "Target = 0",
+        )
+        st.info("Chuyển sang mục **04 — Giải thích mô hình** ở thanh bên trái để xem chi tiết từng yếu tố đã đóng góp bao nhiêu vào kết quả dự đoán này.")
 
-        if prob_leave >= 0.70:
-            st.error("⚠️ **Mức độ rủi ro: KHẨN CẤP (P ≥ 70%)** — Ứng viên có khả năng rất cao sẽ gia nhập doanh nghiệp, nên ưu tiên liên hệ phỏng vấn/tuyển dụng ngay.")
-        elif prob_leave >= 0.50:
-            st.warning("🟠 **Mức độ rủi ro: CAO (50% ≤ P < 70%)** — Ứng viên có tiềm năng gia nhập doanh nghiệp ở mức cao, nên đưa vào danh sách ưu tiên.")
-        else:
-            st.success("✅ **Mức độ rủi ro: THẤP (P < 50%)** — Ứng viên có xu hướng không gia nhập doanh nghiệp.")
 
-        st.info("💡 Chuyển sang mục **04 — Giải thích mô hình** ở thanh bên trái để xem chi tiết từng yếu tố đã đóng góp bao nhiêu vào kết quả dự đoán này!")
-
-
-# ==============================================================================
-# PHÂN HỆ 04 — GIẢI THÍCH MÔ HÌNH
-# ==============================================================================
-elif selected_page == "04 — Giải thích mô hình":
-    st.title("04 — Giải thích mô hình")
-    st.caption("Hiển thị hệ số Beta, đóng góp của từng đặc trưng và giải thích kết quả cá nhân.")
-
-    tab_global, tab_local = st.tabs(["🌐 1. Hệ số Beta & Odds Ratio (Toàn cục)", "👤 2. Đóng góp đặc trưng & Giải thích cá nhân"])
+def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coef_df: pd.DataFrame) -> None:
+    tab_global, tab_local = st.tabs(["1. Hệ số Beta (Toàn cục)", "2. Đóng góp đặc trưng & Giải thích cá nhân"])
 
     with tab_global:
-        st.subheader("Hệ số hồi quy Beta (β) và Tỉ số chênh (Odds Ratio = e^β)")
+        st.subheader("Hệ số hồi quy Beta (β)")
         st.markdown(
             """
             - **Beta < 0 (Màu xanh):** Khi giá trị đặc trưng tăng, xác suất gia nhập doanh nghiệp **giảm**.
@@ -682,7 +543,9 @@ elif selected_page == "04 — Giải thích mô hình":
 
         top_n = st.slider("Số lượng đặc trưng mạnh nhất hiển thị trên biểu đồ:", 5, len(coef_df), min(20, len(coef_df)))
         top_coef_df = coef_df.sort_values("Abs_Coefficient", ascending=False).head(top_n).sort_values("Coefficient")
-        top_coef_df["Hướng tác động"] = np.where(top_coef_df["Coefficient"] < 0, "Giảm nguy cơ (Beta < 0)", "Tăng nguy cơ (Beta > 0)")
+        top_coef_df["Hướng tác động"] = np.where(
+            top_coef_df["Coefficient"] < 0, "Giảm xác suất (Beta < 0)", "Tăng xác suất (Beta > 0)"
+        )
 
         chart_beta = (
             alt.Chart(top_coef_df)
@@ -693,42 +556,35 @@ elif selected_page == "04 — Giải thích mô hình":
                 color=alt.Color(
                     "Hướng tác động:N",
                     scale=alt.Scale(
-                        domain=["Giảm nguy cơ (Beta < 0)", "Tăng nguy cơ (Beta > 0)"],
+                        domain=["Giảm xác suất (Beta < 0)", "Tăng xác suất (Beta > 0)"],
                         range=["#2ca02c", "#d62728"],
                     ),
                 ),
-                tooltip=[
-                    "Feature",
-                    alt.Tooltip("Coefficient:Q", format=".4f"),
-                    alt.Tooltip("Odds_Ratio:Q", format=".4f"),
-                ],
+                tooltip=["Feature", alt.Tooltip("Coefficient:Q", format=".4f"), alt.Tooltip("Abs_Coefficient:Q", format=".4f")],
             )
             .properties(height=max(350, top_n * 24))
         )
         st.altair_chart(chart_beta, width="stretch")
 
-        st.subheader("Bảng toàn bộ hệ số Beta & Odds Ratio")
+        st.subheader("Bảng toàn bộ hệ số Beta")
         st.dataframe(
-            coef_df[["Feature", "Coefficient", "Odds_Ratio"]].style.format({"Coefficient": "{:.4f}", "Odds_Ratio": "{:.4f}"}),
+            coef_df[["Feature", "Coefficient", "Abs_Coefficient"]].style.format({"Coefficient": "{:.4f}", "Abs_Coefficient": "{:.4f}"}),
             width="stretch",
         )
 
     with tab_local:
         st.subheader("Giải thích kết quả cá nhân: Z = β₀ + Σ(βᵢ · Xᵢ)")
-
-        has_last = "last_candidate_df" in st.session_state
         source_options = ["Chọn ứng viên trong tập Test (X_test)"]
-        if has_last:
+        if "last_candidate_df" in st.session_state:
             source_options.insert(0, "Ứng viên vừa nhập ở mục 03")
 
         src_choice = st.radio("Nguồn hồ sơ cần giải thích:", source_options, horizontal=True)
-
         if src_choice == "Ứng viên vừa nhập ở mục 03":
             X_sample = st.session_state["last_candidate_df"]
             st.caption("Đang giải thích cho hồ sơ bạn vừa nhập ở phân hệ **03 — Dự đoán ứng viên**.")
         else:
             sample_idx = st.number_input(
-                "Nhập chỉ số ứng viên trong tập Test (`sample_index` từ 0 đến 3831):",
+                f"Nhập chỉ số ứng viên trong tập Test (`sample_index` từ 0 đến {len(X_test) - 1}):",
                 min_value=0,
                 max_value=len(X_test) - 1,
                 value=0,
@@ -736,22 +592,33 @@ elif selected_page == "04 — Giải thích mô hình":
             )
             X_sample = X_test.iloc[[int(sample_idx)]]
             actual_y = int(y_test.iloc[int(sample_idx)])
-            st.caption(f"Đang giải thích cho ứng viên **#{int(sample_idx)}** trong tập Test | Nhãn thực tế: **{'Có gia nhập (1)' if actual_y == 1 else 'Không gia nhập (0)'}**")
+            st.caption(
+                f"Đang giải thích cho ứng viên **#{int(sample_idx)}** trong tập Test | Nhãn thực tế: "
+                f"**{'Có gia nhập (1)' if actual_y == 1 else 'Không gia nhập (0)'}**"
+            )
 
-        with st.expander("📋 Thông tin hồ sơ gốc của ứng viên đang phân tích", expanded=True):
+        with st.expander("Thông tin hồ sơ gốc của ứng viên đang phân tích", expanded=True):
             st.dataframe(X_sample, width="stretch")
 
         b0, z_val, prob_val, pred_val, contrib_df = explain_single_candidate(model, X_sample)
-
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Hệ số chặn (β₀)", f"{b0:.4f}")
         k2.metric("Tổng tuyến tính (Z)", f"{z_val:.4f}")
-        k3.metric("Xác suất Sigmoid P(Y=1)", f"{prob_val*100:.2f}%")
+        k3.metric("Xác suất Sigmoid P(Y=1)", f"{prob_val * 100:.2f}%")
         k4.metric("Dự đoán phân lớp", "Có gia nhập (1)" if pred_val == 1 else "Không gia nhập (0)")
 
         st.markdown("#### Biểu đồ đóng góp của từng đặc trưng (`Contribution = βᵢ · Xᵢ`)")
-        active_contrib = contrib_df[contrib_df["Abs_Contribution"] > 1e-6].sort_values("Abs_Contribution", ascending=False).head(15).sort_values("Contribution (Beta * X)")
-        active_contrib["Tác động"] = np.where(active_contrib["Contribution (Beta * X)"] < 0, "Kéo giảm xác suất gia nhập doanh nghiệp", "Đẩy tăng xác suất gia nhập doanh nghiệp")
+        active_contrib = (
+            contrib_df[contrib_df["Abs_Contribution"] > 1e-6]
+            .sort_values("Abs_Contribution", ascending=False)
+            .head(15)
+            .sort_values("Contribution (Beta * X)")
+        )
+        active_contrib["Tác động"] = np.where(
+            active_contrib["Contribution (Beta * X)"] < 0,
+            "Kéo giảm xác suất gia nhập doanh nghiệp",
+            "Đẩy tăng xác suất gia nhập doanh nghiệp",
+        )
 
         chart_contrib = (
             alt.Chart(active_contrib)
@@ -784,3 +651,47 @@ elif selected_page == "04 — Giải thích mô hình":
             .style.format({"Feature Value (X)": "{:.4f}", "Coefficient (Beta)": "{:.4f}", "Contribution (Beta * X)": "{:.4f}"}),
             width="stretch",
         )
+
+
+def main() -> None:
+    st.set_page_config(
+        page_title="HR Analytics — Logistic Regression Dashboard",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    st.markdown(f"<style>{load_web_asset('style.css')}</style>", unsafe_allow_html=True)
+
+    _, df_model, data_source_path = load_data()
+    model, _, X_test, _, y_test, metrics, roc_df, coef_df, _ = train_logistic_model(df_model)
+
+    st.sidebar.title("HR Analytics Dashboard")
+    st.sidebar.caption("Mô hình: Logistic Regression (`notebook.ipynb`)")
+    selected_page = st.sidebar.radio("Chọn phân hệ", list(PAGES.keys()))
+    st.sidebar.markdown("---")
+    st.sidebar.markdown(
+        """
+        **Cấu trúc 4 phân hệ:**
+        - **01 — Tổng quan dữ liệu:** Thống kê ứng viên, tỷ lệ 2 lớp & chỉ số mô hình.
+        - **02 — Phân tích dữ liệu:** Biểu đồ tương tác & bộ lọc đa chiều.
+        - **03 — Dự đoán ứng viên:** Nhập hồ sơ & nhận xác suất dự đoán.
+        - **04 — Giải thích mô hình:** Hệ số Beta & giải thích cá nhân.
+        """
+    )
+    st.sidebar.caption(f"Nguồn dữ liệu: `{Path(data_source_path).name}` ({len(df_model):,} dòng)")
+
+    title, subtitle = PAGES[selected_page]
+    render_html("page_header.html", title=title, subtitle=subtitle)
+
+    if selected_page == "01 — Tổng quan dữ liệu":
+        render_page_01(df_model, metrics, roc_df, len(X_test))
+    elif selected_page == "02 — Phân tích dữ liệu":
+        render_page_02(df_model)
+    elif selected_page == "03 — Dự đoán ứng viên":
+        render_page_03(model, X_test)
+    else:
+        render_page_04(model, X_test, y_test, coef_df)
+
+    st.iframe(f"<script>{load_web_asset('app.js')}</script>", height=1)
+
+
+main()
