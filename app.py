@@ -309,16 +309,15 @@ def render_page_01(df_model: pd.DataFrame, metrics: dict, roc_df: pd.DataFrame, 
 def render_page_02(df_model: pd.DataFrame) -> None:
     df_eda = df_model.copy()
     for col in ORDINAL_FEATURES + CATEGORICAL_FEATURES:
-        df_eda[col] = df_eda[col].fillna("Chưa khai báo (Missing)")
+        if df_eda[col].isna().any():
+            df_eda[col] = df_eda[col].fillna(df_eda[col].mode()[0])
 
     with st.expander("Bộ lọc dữ liệu tương tác", expanded=True):
         f1, f2, f3 = st.columns(3)
         with f1:
             edu_opts = sorted(df_eda["education_level"].unique().tolist())
             sel_edu = st.multiselect("Học vấn (`education_level`)", edu_opts, default=edu_opts)
-            exp_opts = [e for e in EXP_ORDER if e in df_eda["experience"].unique()] + (
-                ["Chưa khai báo (Missing)"] if "Chưa khai báo (Missing)" in df_eda["experience"].unique() else []
-            )
+            exp_opts = [e for e in EXP_ORDER if e in df_eda["experience"].unique()]
             sel_exp = st.multiselect("Kinh nghiệm (`experience`)", exp_opts, default=exp_opts)
         with f2:
             csize_opts = sorted(df_eda["company_size"].unique().tolist())
@@ -368,7 +367,7 @@ def render_page_02(df_model: pd.DataFrame) -> None:
             So_luong=("target", "count"),
             Ty_le=("target", lambda s: round(s.mean() * 100, 2)),
         )
-        exp_sort = [e for e in EXP_ORDER if e in exp_agg["experience"].values] + ["Chưa khai báo (Missing)"]
+        exp_sort = [e for e in EXP_ORDER if e in exp_agg["experience"].values]
         chart_exp = (
             alt.Chart(exp_agg)
             .mark_line(point=True, color="#1b9e77", strokeWidth=2.5)
