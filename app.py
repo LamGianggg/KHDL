@@ -32,8 +32,8 @@ RANDOM_STATE = 42
 
 NUMERICAL_FEATURES = ["city_development_index", "training_hours"]
 ORDINAL_FEATURES = ["education_level", "experience"]
-NOMINAL_MODE_FEATURES = ["enrolled_university", "last_new_job", "relevent_experience"]
-CATEGORICAL_FEATURES = ["company_type", "company_size", "major_discipline"]
+NOMINAL_MODE_FEATURES = ["enrolled_university", "last_new_job", "relevent_experience", "major_discipline"]
+CATEGORICAL_FEATURES = ["company_type", "company_size"]
 ALL_FEATURES = NUMERICAL_FEATURES + ORDINAL_FEATURES + NOMINAL_MODE_FEATURES + CATEGORICAL_FEATURES
 
 EDU_ORDER = ["Primary School", "High School", "Graduate", "Masters", "Phd"]
@@ -102,9 +102,7 @@ def train_logistic_model(df_model: pd.DataFrame):
             unknown_value=-1,
         )),
     ])
-    # pandas 3.x trả về view read-only khi cắt 1 cột -> copy sang mảng writable cho SimpleImputer (sklearn 1.3)
     nominal_mode_transformer = Pipeline([
-        ("copy", FunctionTransformer(lambda x: x.to_numpy(copy=True), feature_names_out="one-to-one")),
         ("imputer", SimpleImputer(strategy="most_frequent")),
         ("encoder", OneHotEncoder(handle_unknown="ignore")),
     ])
