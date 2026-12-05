@@ -1,6 +1,7 @@
 ﻿"""HR Analytics Dashboard (Streamlit) sử dụng mô hình Logistic Regression."""
 
 import html
+import json
 import math
 from pathlib import Path
 from string import Template
@@ -53,6 +54,11 @@ def load_web_asset(filename: str) -> str:
     return (WEB_DIR / filename).read_text(encoding="utf-8")
 
 
+def load_web_config() -> dict:
+    """Đọc cấu hình chữ và tiêu đề giao diện từ web/config.json."""
+    return json.loads(load_web_asset("config.json"))
+
+
 def render_html(template_name: str, **context: object) -> None:
     """Render template HTML với các giá trị đã escape an toàn."""
     safe_ctx = {k: html.escape(str(v)) for k, v in context.items()}
@@ -70,6 +76,8 @@ def load_data():
         st.stop()
 
     df = pd.read_csv(data_path, sep=";")
+    if df.shape[1] == 1:
+        df = pd.read_csv(data_path, sep=",")
     if "company_size" in df.columns:
         df["company_size"] = df["company_size"].replace(
             {"Thg10-49": "10-49", "Oct-49": "10-49", "10/49": "10-49"}
@@ -650,8 +658,9 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
 
 
 def main() -> None:
+    cfg = load_web_config()
     st.set_page_config(
-        page_title="HR Analytics — Logistic Regression Dashboard",
+        page_title=cfg["page_title"],
         layout="wide",
         initial_sidebar_state="expanded",
     )
@@ -660,23 +669,16 @@ def main() -> None:
     _, df_model, data_source_path = load_data()
     model, _, X_test, _, y_test, metrics, roc_df, coef_df, _ = train_logistic_model(df_model)
 
-    st.sidebar.title("HR Analytics Dashboard")
-    st.sidebar.caption("Mô hình: Logistic Regression (`notebook.ipynb`)")
-    selected_page = st.sidebar.radio("Chọn phân hệ", list(PAGES.keys()))
+    st.sidebar.title(cfg["sidebar_title"])
+    st.sidebar.caption(cfg["sidebar_caption"])
+    pages = cfg["pages"]
+    selected_page = st.sidebar.radio("Chọn phân hệ", list(pages.keys()))
     st.sidebar.markdown("---")
-    st.sidebar.markdown(
-        """
-        **Cấu trúc 4 phân hệ:**
-        - **01 — Tổng quan dữ liệu:** Thống kê ứng viên, tỷ lệ 2 lớp & chỉ số mô hình.
-        - **02 — Phân tích dữ liệu:** Biểu đồ tương tác & bộ lọc đa chiều.
-        - **03 — Dự đoán ứng viên:** Nhập hồ sơ & nhận xác suất dự đoán.
-        - **04 — Giải thích mô hình:** Hệ số Beta & giải thích cá nhân.
-        """
-    )
+    st.sidebar.markdown(cfg["sidebar_summary"])
     st.sidebar.caption(f"Nguồn dữ liệu: `{Path(data_source_path).name}` ({len(df_model):,} dòng)")
 
-    title, subtitle = PAGES[selected_page]
-    render_html("page_header.html", title=title, subtitle=subtitle)
+    page_info = pages[selected_page]
+    render_html("page_header.html", title=page_info["title"], subtitle=page_info["subtitle"])
 
     if selected_page == "01 — Tổng quan dữ liệu":
         render_page_01(df_model, metrics, roc_df, len(X_test))

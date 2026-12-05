@@ -1,0 +1,24 @@
+{
+    "page_title": "HR Analytics — Logistic Regression Dashboard",
+    "sidebar_title": "HR Analytics Dashboard",
+    "sidebar_caption": "Mô hình: Logistic Regression (`notebook.ipynb`)",
+    "sidebar_summary": "**Cấu trúc 4 phân hệ:**\n- **01 — Tổng quan dữ liệu:** Thống kê ứng viên, tỷ lệ 2 lớp & chỉ số mô hình.\n- **02 — Phân tích dữ liệu:** Biểu đồ tương tác & bộ lọc đa chiều.\n- **03 — Dự đoán ứng viên:** Nhập hồ sơ & nhận xác suất dự đoán.\n- **04 — Giải thích mô hình:** Hệ số Beta & giải thích cá nhân.",
+    "pages": {
+        "01 — Tổng quan dữ liệu": {
+            "title": "01 — Tổng quan dữ liệu",
+            "subtitle": "Thống kê số lượng ứng viên, tỷ lệ hai lớp và các chỉ số mô hình Logistic Regression."
+        },
+        "02 — Phân tích dữ liệu": {
+            "title": "02 — Phân tích dữ liệu",
+            "subtitle": "Biểu đồ tương tác, bộ lọc theo kinh nghiệm, học vấn, công ty và các đặc trưng khác."
+        },
+        "03 — Dự đoán ứng viên": {
+            "title": "03 — Dự đoán ứng viên",
+            "subtitle": "Nhập hồ sơ ứng viên, nhấn dự đoán và nhận kết quả xác suất từ mô hình Logistic Regression."
+        },
+        "04 — Giải thích mô hình": {
+            "title": "04 — Giải thích mô hình",
+            "subtitle": "Hiển thị hệ số Beta, đóng góp của từng đặc trưng và giải thích kết quả cá nhân."
+        }
+    }
+}
