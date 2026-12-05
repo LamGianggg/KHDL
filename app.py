@@ -31,14 +31,14 @@ WEB_DIR = BASE_DIR / "web"
 RANDOM_STATE = 42
 
 NUMERICAL_FEATURES = ["city_development_index", "training_hours"]
-ORDINAL_FEATURES = ["education_level", "experience", "last_new_job"]
-NOMINAL_MODE_FEATURES = ["enrolled_university", "relevent_experience", "major_discipline"]
-CATEGORICAL_FEATURES = ["company_type", "company_size"]
-ALL_FEATURES = NUMERICAL_FEATURES + ORDINAL_FEATURES + NOMINAL_MODE_FEATURES + CATEGORICAL_FEATURES
+ORDINAL_FEATURES = ["education_level", "experience", "last_new_job", "company_size"]
+CATEGORICAL_FEATURES = ["enrolled_university", "relevent_experience", "major_discipline", "company_type"]
+ALL_FEATURES = NUMERICAL_FEATURES + ORDINAL_FEATURES + CATEGORICAL_FEATURES
 
 EDU_ORDER = ["Primary School", "High School", "Graduate", "Masters", "Phd"]
 EXP_ORDER = ["<1"] + [str(i) for i in range(1, 21)] + [">20"]
 JOB_ORDER = ["never", "1", "2", "3", "4", ">4"]
+CSIZE_ORDER = ["<10", "10-49", "50-99", "100-500", "500-999", "1000-4999", "5000-9999", "10000+"]
 
 PAGES = {
     "01 — Tổng quan dữ liệu": ("01 — Tổng quan dữ liệu", "Thống kê số lượng ứng viên, tỷ lệ hai lớp và các chỉ số mô hình Logistic Regression."),
@@ -97,24 +97,19 @@ def train_logistic_model(df_model: pd.DataFrame):
     ordinal_transformer = Pipeline([
         ("imputer", SimpleImputer(strategy="most_frequent")),
         ("encoder", OrdinalEncoder(
-            categories=[EDU_ORDER, EXP_ORDER, JOB_ORDER],
+            categories=[EDU_ORDER, EXP_ORDER, JOB_ORDER, CSIZE_ORDER],
             handle_unknown="use_encoded_value",
             unknown_value=-1,
         )),
     ])
-    nominal_mode_transformer = Pipeline([
-        ("imputer", SimpleImputer(strategy="most_frequent")),
-        ("encoder", OneHotEncoder(handle_unknown="ignore")),
-    ])
     categorical_transformer = Pipeline([
-        ("imputer", SimpleImputer(strategy="constant", fill_value="Missing")),
+        ("imputer", SimpleImputer(strategy="most_frequent")),
         ("encoder", OneHotEncoder(handle_unknown="ignore")),
     ])
 
     preprocessor = ColumnTransformer([
         ("num", numerical_transformer, NUMERICAL_FEATURES),
         ("ord", ordinal_transformer, ORDINAL_FEATURES),
-        ("nom_mode", nominal_mode_transformer, NOMINAL_MODE_FEATURES),
         ("cat", categorical_transformer, CATEGORICAL_FEATURES),
     ])
 
@@ -305,7 +300,7 @@ def render_page_01(df_model: pd.DataFrame, metrics: dict, roc_df: pd.DataFrame, 
 
 def render_page_02(df_model: pd.DataFrame) -> None:
     df_eda = df_model.copy()
-    for col in ORDINAL_FEATURES + NOMINAL_MODE_FEATURES + CATEGORICAL_FEATURES:
+    for col in ORDINAL_FEATURES + CATEGORICAL_FEATURES:
         df_eda[col] = df_eda[col].fillna("Chưa khai báo (Missing)")
 
     with st.expander("Bộ lọc dữ liệu tương tác", expanded=True):
