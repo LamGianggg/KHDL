@@ -31,8 +31,8 @@ WEB_DIR = BASE_DIR / "web"
 RANDOM_STATE = 42
 
 NUMERICAL_FEATURES = ["city_development_index", "training_hours"]
-ORDINAL_FEATURES = ["education_level", "experience"]
-NOMINAL_MODE_FEATURES = ["enrolled_university", "last_new_job", "relevent_experience", "major_discipline"]
+ORDINAL_FEATURES = ["education_level", "experience", "last_new_job"]
+NOMINAL_MODE_FEATURES = ["enrolled_university", "relevent_experience", "major_discipline"]
 CATEGORICAL_FEATURES = ["company_type", "company_size"]
 ALL_FEATURES = NUMERICAL_FEATURES + ORDINAL_FEATURES + NOMINAL_MODE_FEATURES + CATEGORICAL_FEATURES
 
@@ -97,7 +97,7 @@ def train_logistic_model(df_model: pd.DataFrame):
     ordinal_transformer = Pipeline([
         ("imputer", SimpleImputer(strategy="most_frequent")),
         ("encoder", OrdinalEncoder(
-            categories=[EDU_ORDER, EXP_ORDER],
+            categories=[EDU_ORDER, EXP_ORDER, JOB_ORDER],
             handle_unknown="use_encoded_value",
             unknown_value=-1,
         )),
