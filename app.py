@@ -193,10 +193,10 @@ def explain_single_candidate(model: Pipeline, X_sample: pd.DataFrame):
 
 
 def plot_group_rate_bar(df: pd.DataFrame, group_col: str, label_title: str, color: str) -> alt.Chart:
-    """Vẽ biểu đồ cột ngang thể hiện tỷ lệ gia nhập (%) theo nhóm phân loại."""
+    """Vẽ biểu đồ cột ngang thể hiện tỷ lệ có gia nhập (Target = 0, %) theo nhóm phân loại."""
     agg_df = (
         df.groupby(group_col, as_index=False)
-        .agg(So_luong=("target", "count"), Ty_le=("target", lambda s: round(s.mean() * 100, 2)))
+        .agg(So_luong=("target", "count"), Ty_le=("target", lambda s: round((s == 0).mean() * 100, 2)))
         .sort_values("Ty_le", ascending=False)
     )
     return (
@@ -204,7 +204,7 @@ def plot_group_rate_bar(df: pd.DataFrame, group_col: str, label_title: str, colo
         .mark_bar(color=color, cornerRadiusEnd=4)
         .encode(
             y=alt.Y(f"{group_col}:N", sort="-x", title=label_title),
-            x=alt.X("Ty_le:Q", title="Tỷ lệ gia nhập doanh nghiệp (%)"),
+            x=alt.X("Ty_le:Q", title="Tỷ lệ có gia nhập doanh nghiệp (%)"),
             tooltip=[group_col, "So_luong", "Ty_le"],
         )
         .properties(height=280)
@@ -213,23 +213,23 @@ def plot_group_rate_bar(df: pd.DataFrame, group_col: str, label_title: str, colo
 
 def render_page_01(df_model: pd.DataFrame, metrics: dict, roc_df: pd.DataFrame, test_count: int) -> None:
     total_rows = len(df_model)
-    stay_count = int((df_model["target"] == 0).sum())
-    leave_count = int((df_model["target"] == 1).sum())
-    stay_pct = stay_count / total_rows * 100
-    leave_pct = leave_count / total_rows * 100
+    join_count = int((df_model["target"] == 0).sum())
+    not_join_count = int((df_model["target"] == 1).sum())
+    join_pct = join_count / total_rows * 100
+    not_join_pct = not_join_count / total_rows * 100
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Tổng số ứng viên", f"{total_rows:,}", f"{df_model.shape[1] - 1} đặc trưng đầu vào")
-    c2.metric("Không gia nhập doanh nghiệp (0)", f"{stay_count:,}", f"{stay_pct:.1f}%")
-    c3.metric("Có gia nhập doanh nghiệp (1)", f"{leave_count:,}", f"{leave_pct:.1f}%")
+    c2.metric("Có gia nhập doanh nghiệp (0)", f"{join_count:,}", f"{join_pct:.1f}%")
+    c3.metric("Không gia nhập doanh nghiệp (1)", f"{not_join_count:,}", f"{not_join_pct:.1f}%")
     c4.metric("Tổng giá trị thiếu (NaN)", f"{int(df_model.isna().sum().sum()):,}", "0 dòng trùng lặp")
 
     st.markdown(f"### Hiệu năng mô hình Logistic Regression (Tập Test 20% — {test_count:,} ứng viên)")
     m1, m2, m3, m4, m5, m6 = st.columns(6)
     m1.metric("ROC-AUC", f"{metrics['roc_auc']:.4f}")
     m2.metric("PR-AUC", f"{metrics['pr_auc']:.4f}")
-    m3.metric("Recall (Lớp 1)", f"{metrics['recall']:.4f}")
-    m4.metric("Precision (Lớp 1)", f"{metrics['precision']:.4f}")
+    m3.metric("Recall (Lớp 1 - Không gia nhập)", f"{metrics['recall']:.4f}")
+    m4.metric("Precision (Lớp 1 - Không gia nhập)", f"{metrics['precision']:.4f}")
     m5.metric("F1-Score", f"{metrics['f1']:.4f}")
     m6.metric("Accuracy", f"{metrics['accuracy']:.4f}")
 
@@ -239,9 +239,9 @@ def render_page_01(df_model: pd.DataFrame, metrics: dict, roc_df: pd.DataFrame, 
     with col_left:
         st.subheader("Tỷ lệ hai lớp (Class Imbalance)")
         target_df = pd.DataFrame({
-            "Nhãn": ["Không gia nhập (0)", "Có gia nhập (1)"],
-            "Số lượng": [stay_count, leave_count],
-            "Tỷ lệ (%)": [round(stay_pct, 2), round(leave_pct, 2)],
+            "Nhãn": ["Có gia nhập (0)", "Không gia nhập (1)"],
+            "Số lượng": [join_count, not_join_count],
+            "Tỷ lệ (%)": [round(join_pct, 2), round(not_join_pct, 2)],
         })
         chart_target = (
             alt.Chart(target_df)
@@ -260,14 +260,14 @@ def render_page_01(df_model: pd.DataFrame, metrics: dict, roc_df: pd.DataFrame, 
         st.subheader("Ma trận nhầm lẫn (Confusion Matrix)")
         cm = metrics["cm"]
         cm_df = pd.DataFrame([
-            {"Thực tế": "Không gia nhập (0)", "Dự đoán": "Không gia nhập (0)", "Số lượng": int(cm[0, 0])},
-            {"Thực tế": "Không gia nhập (0)", "Dự đoán": "Có gia nhập (1)", "Số lượng": int(cm[0, 1])},
-            {"Thực tế": "Có gia nhập (1)", "Dự đoán": "Không gia nhập (0)", "Số lượng": int(cm[1, 0])},
-            {"Thực tế": "Có gia nhập (1)", "Dự đoán": "Có gia nhập (1)", "Số lượng": int(cm[1, 1])},
+            {"Thực tế": "Có gia nhập (0)", "Dự đoán": "Có gia nhập (0)", "Số lượng": int(cm[0, 0])},
+            {"Thực tế": "Có gia nhập (0)", "Dự đoán": "Không gia nhập (1)", "Số lượng": int(cm[0, 1])},
+            {"Thực tế": "Không gia nhập (1)", "Dự đoán": "Có gia nhập (0)", "Số lượng": int(cm[1, 0])},
+            {"Thực tế": "Không gia nhập (1)", "Dự đoán": "Không gia nhập (1)", "Số lượng": int(cm[1, 1])},
         ])
         base_cm = alt.Chart(cm_df).encode(
-            x=alt.X("Dự đoán:N", sort=["Không gia nhập (0)", "Có gia nhập (1)"]),
-            y=alt.Y("Thực tế:N", sort=["Không gia nhập (0)", "Có gia nhập (1)"]),
+            x=alt.X("Dự đoán:N", sort=["Có gia nhập (0)", "Không gia nhập (1)"]),
+            y=alt.Y("Thực tế:N", sort=["Có gia nhập (0)", "Không gia nhập (1)"]),
         )
         rect_cm = base_cm.mark_rect().encode(
             color=alt.Color("Số lượng:Q", scale=alt.Scale(scheme="blues"), legend=None),
@@ -342,26 +342,26 @@ def render_page_02(df_model: pd.DataFrame) -> None:
         return
 
     k1, k2, k3 = st.columns(3)
-    leave_rate_flt = filtered["target"].mean() * 100
-    base_rate = df_eda["target"].mean() * 100
+    join_rate_flt = (filtered["target"] == 0).mean() * 100
+    base_rate = (df_eda["target"] == 0).mean() * 100
     k1.metric("Số ứng viên sau lọc", f"{len(filtered):,}", f"{len(filtered) / len(df_eda) * 100:.1f}% tổng mẫu")
-    k2.metric("Tỷ lệ gia nhập DN (Nhóm lọc)", f"{leave_rate_flt:.1f}%", f"{leave_rate_flt - base_rate:+.1f}% so với TB chung")
+    k2.metric("Tỷ lệ có gia nhập DN (Nhóm lọc)", f"{join_rate_flt:.1f}%", f"{join_rate_flt - base_rate:+.1f}% so với TB chung")
     k3.metric("CDI trung bình", f"{filtered['city_development_index'].mean():.3f}")
 
     col_a, col_b = st.columns(2)
     with col_a:
-        st.subheader("Tỷ lệ gia nhập doanh nghiệp theo Học vấn")
+        st.subheader("Tỷ lệ có gia nhập doanh nghiệp theo Học vấn")
         st.altair_chart(plot_group_rate_bar(filtered, "education_level", "Học vấn", "#2b5c8f"), width="stretch")
     with col_b:
-        st.subheader("Tỷ lệ gia nhập doanh nghiệp theo Quy mô công ty")
+        st.subheader("Tỷ lệ có gia nhập doanh nghiệp theo Quy mô công ty")
         st.altair_chart(plot_group_rate_bar(filtered, "company_size", "Quy mô công ty", "#d95f02"), width="stretch")
 
     col_c, col_d = st.columns(2)
     with col_c:
-        st.subheader("Tỷ lệ gia nhập doanh nghiệp theo Số năm kinh nghiệm")
+        st.subheader("Tỷ lệ có gia nhập doanh nghiệp theo Số năm kinh nghiệm")
         exp_agg = filtered.groupby("experience", as_index=False).agg(
             So_luong=("target", "count"),
-            Ty_le=("target", lambda s: round(s.mean() * 100, 2)),
+            Ty_le=("target", lambda s: round((s == 0).mean() * 100, 2)),
         )
         exp_sort = [e for e in EXP_ORDER if e in exp_agg["experience"].values]
         chart_exp = (
@@ -369,7 +369,7 @@ def render_page_02(df_model: pd.DataFrame) -> None:
             .mark_line(point=True, color="#1b9e77", strokeWidth=2.5)
             .encode(
                 x=alt.X("experience:N", sort=exp_sort, title="Số năm kinh nghiệm"),
-                y=alt.Y("Ty_le:Q", title="Tỷ lệ gia nhập doanh nghiệp (%)"),
+                y=alt.Y("Ty_le:Q", title="Tỷ lệ có gia nhập doanh nghiệp (%)"),
                 tooltip=["experience", "So_luong", "Ty_le"],
             )
             .properties(height=300)
@@ -379,7 +379,7 @@ def render_page_02(df_model: pd.DataFrame) -> None:
     with col_d:
         st.subheader("Phân bố City Development Index theo Target")
         filtered_plot = filtered.copy()
-        filtered_plot["Trạng thái"] = filtered_plot["target"].map({0: "Không gia nhập (0)", 1: "Có gia nhập (1)"})
+        filtered_plot["Trạng thái"] = filtered_plot["target"].map({0: "Có gia nhập (0)", 1: "Không gia nhập (1)"})
         chart_cdi = (
             alt.Chart(filtered_plot)
             .transform_joinaggregate(group_total="count()", groupby=["Trạng thái"])
@@ -475,26 +475,26 @@ def render_page_03(model: Pipeline, X_test: pd.DataFrame) -> None:
             "company_size": clean(csize_val),
         }])
 
-        prob_leave = float(model.predict_proba(input_df)[0, 1])
-        prob_stay = 1.0 - prob_leave
+        prob_not_join = float(model.predict_proba(input_df)[0, 1])
+        prob_join = 1.0 - prob_not_join
         pred_cls = int(model.predict(input_df)[0])
 
         st.session_state["last_candidate_df"] = input_df
-        st.session_state["last_candidate_prob"] = prob_leave
+        st.session_state["last_candidate_prob"] = prob_join
 
         st.markdown("### Kết quả dự đoán")
         r1, r2, r3 = st.columns(3)
-        r1.metric("Xác suất CÓ GIA NHẬP DOANH NGHIỆP (Target = 1)", f"{prob_leave * 100:.2f}%")
-        r2.metric("Xác suất KHÔNG GIA NHẬP DOANH NGHIỆP (Target = 0)", f"{prob_stay * 100:.2f}%")
-        r3.metric("Phân loại (Ngưỡng 0.50)", "CÓ GIA NHẬP (1)" if pred_cls == 1 else "KHÔNG GIA NHẬP (0)")
+        r1.metric("Xác suất CÓ GIA NHẬP DOANH NGHIỆP (Target = 0)", f"{prob_join * 100:.2f}%")
+        r2.metric("Xác suất KHÔNG GIA NHẬP DOANH NGHIỆP (Target = 1)", f"{prob_not_join * 100:.2f}%")
+        r3.metric("Phân loại (Ngưỡng 0.50)", "CÓ GIA NHẬP (0)" if pred_cls == 0 else "KHÔNG GIA NHẬP (1)")
 
-        st.progress(min(max(prob_leave, 0.0), 1.0))
+        st.progress(min(max(prob_join, 0.0), 1.0))
         render_html(
             "prediction_summary.html",
-            label_text="Có gia nhập doanh nghiệp (1)" if pred_cls == 1 else "Không gia nhập doanh nghiệp (0)",
-            prob_pct=f"{prob_leave * 100:.2f}",
-            badge_class="join" if pred_cls == 1 else "",
-            badge_text="Target = 1" if pred_cls == 1 else "Target = 0",
+            label_text="Có gia nhập doanh nghiệp (0)" if pred_cls == 0 else "Không gia nhập doanh nghiệp (1)",
+            prob_pct=f"{prob_join * 100:.2f}",
+            badge_class="" if pred_cls == 0 else "join",
+            badge_text="Target = 0" if pred_cls == 0 else "Target = 1",
         )
         st.info("Chuyển sang mục **04 — Giải thích mô hình** ở thanh bên trái để xem chi tiết từng yếu tố đã đóng góp bao nhiêu vào kết quả dự đoán này.")
 
@@ -506,8 +506,8 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
         st.subheader("Hệ số hồi quy Beta (β)")
         st.markdown(
             """
-            - **Beta < 0 (Màu xanh):** Khi giá trị đặc trưng tăng, xác suất gia nhập doanh nghiệp **giảm**.
-            - **Beta > 0 (Màu đỏ):** Khi giá trị đặc trưng tăng, xác suất gia nhập doanh nghiệp **tăng**.
+            - **Beta < 0 (Màu xanh):** Kéo giảm xác suất Target = 1 $\\rightarrow$ **tăng khả năng Có gia nhập doanh nghiệp (Target = 0)**.
+            - **Beta > 0 (Màu đỏ):** Đẩy tăng xác suất Target = 1 $\\rightarrow$ **tăng khả năng Không gia nhập doanh nghiệp (Target = 1)**.
             - *Lưu ý (`DS04` trang 13):* Hệ số phản ánh **mối liên hệ thống kê (tương quan)** trong mô hình, không đồng nghĩa quan hệ nhân quả tuyệt đối.
             """
         )
@@ -515,7 +515,9 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
         top_n = st.slider("Số lượng đặc trưng mạnh nhất hiển thị trên biểu đồ:", 5, len(coef_df), min(20, len(coef_df)))
         top_coef_df = coef_df.sort_values("Abs_Coefficient", ascending=False).head(top_n).sort_values("Coefficient")
         top_coef_df["Hướng tác động"] = np.where(
-            top_coef_df["Coefficient"] < 0, "Giảm xác suất (Beta < 0)", "Tăng xác suất (Beta > 0)"
+            top_coef_df["Coefficient"] < 0,
+            "Tăng khả năng Có gia nhập (Beta < 0)",
+            "Tăng khả năng Không gia nhập (Beta > 0)",
         )
 
         chart_beta = (
@@ -532,7 +534,7 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
                 color=alt.Color(
                     "Hướng tác động:N",
                     scale=alt.Scale(
-                        domain=["Giảm xác suất (Beta < 0)", "Tăng xác suất (Beta > 0)"],
+                        domain=["Tăng khả năng Có gia nhập (Beta < 0)", "Tăng khả năng Không gia nhập (Beta > 0)"],
                         range=["#2ca02c", "#d62728"],
                     ),
                 ),
@@ -570,7 +572,7 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
             actual_y = int(y_test.iloc[int(sample_idx)])
             st.caption(
                 f"Đang giải thích cho ứng viên **#{int(sample_idx)}** trong tập Test | Nhãn thực tế: "
-                f"**{'Có gia nhập (1)' if actual_y == 1 else 'Không gia nhập (0)'}**"
+                f"**{'Có gia nhập (0)' if actual_y == 0 else 'Không gia nhập (1)'}**"
             )
 
         with st.expander("Thông tin hồ sơ gốc của ứng viên đang phân tích", expanded=True):
@@ -580,8 +582,8 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Hệ số chặn (β₀)", f"{b0:.4f}")
         k2.metric("Tổng tuyến tính (Z)", f"{z_val:.4f}")
-        k3.metric("Xác suất Sigmoid P(Y=1)", f"{prob_val * 100:.2f}%")
-        k4.metric("Dự đoán phân lớp", "Có gia nhập (1)" if pred_val == 1 else "Không gia nhập (0)")
+        k3.metric("Xác suất Có gia nhập P(Y=0)", f"{(1.0 - prob_val) * 100:.2f}%", f"P(Y=1) = {prob_val * 100:.2f}%")
+        k4.metric("Dự đoán phân lớp", "Có gia nhập (0)" if pred_val == 0 else "Không gia nhập (1)")
 
         st.markdown("#### Biểu đồ đóng góp của từng đặc trưng (`Contribution = βᵢ · Xᵢ`)")
         active_contrib = (
@@ -592,8 +594,8 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
         )
         active_contrib["Tác động"] = np.where(
             active_contrib["Contribution (Beta * X)"] < 0,
-            "Kéo giảm xác suất gia nhập doanh nghiệp",
-            "Đẩy tăng xác suất gia nhập doanh nghiệp",
+            "Tăng khả năng Có gia nhập (Target = 0)",
+            "Tăng khả năng Không gia nhập (Target = 1)",
         )
 
         chart_contrib = (
@@ -610,7 +612,7 @@ def render_page_04(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, coe
                 color=alt.Color(
                     "Tác động:N",
                     scale=alt.Scale(
-                        domain=["Kéo giảm xác suất gia nhập doanh nghiệp", "Đẩy tăng xác suất gia nhập doanh nghiệp"],
+                        domain=["Tăng khả năng Có gia nhập (Target = 0)", "Tăng khả năng Không gia nhập (Target = 1)"],
                         range=["#2ca02c", "#d62728"],
                     ),
                 ),
