@@ -1,2 +1,2 @@
-﻿AUC,accuracy,precision,recall,nguong_phan_loai,so_mau_kiem_tra
-0.7199556637690492,0.7595115077501174,0.6300813008130082,0.2690972222222222,0.5,2129
+﻿ROC_AUC,PR_AUC,Accuracy,Precision_lop_1,Recall_lop_1,F1_lop_1,Nguong_phan_loai,So_mau_kiem_tra
+0.7358,0.4781,0.7693,0.5835,0.2597,0.3594,0.5,3832

@@ -1,10 +1,12 @@
-﻿bien,he_so,odds_ratio,p_value,khoang_tin_cay_95
-const,-1.1808158591923785,0.3070281446562079,3.6843156217470224e-42,-1.3509 .. -1.0107
-num__city_development_index,-0.6816333576765202,0.5057901810351884,8.32417205154624e-257,-0.7207 .. -0.6426
-ord__education_level,0.16471957911835217,1.1790624386202004,1.5552590185233437e-07,0.1032 .. 0.2263
-ord__experience,-0.01850696686561456,0.9816632354521276,1.9226921523127798e-06,-0.0261 .. -0.0109
-ord__last_new_job,0.05038934889728873,1.0516804873109324,0.00044614223721734913,0.0223 .. 0.0785
-ord__company_size,-0.06071616278890203,0.9410903183221457,5.906035761706861e-08,-0.0827 .. -0.0388
-cat__enrolled_university_Part time course,-0.365370535458028,0.693939474053493,5.1783079568480726e-05,-0.5423 .. -0.1884
-cat__enrolled_university_no_enrollment,-0.3583041068607291,0.6988605144104711,6.443604495206434e-12,-0.4605 .. -0.2561
-cat__relevent_experience_No relevent experience,0.4636945851272382,1.5899373057792652,4.286844523901613e-22,0.3697 .. 0.5577
+﻿Hệ số,Giá trị
+β₀,-0.6469
+β1 (num__city_development_index),-0.6812
+β2 (ord__education_level),0.1637
+β3 (ord__experience),-0.0185
+β4 (ord__last_new_job),0.0503
+β5 (ord__company_size),-0.0609
+β6 (cat__enrolled_university_Full time course),0.0238
+β7 (cat__enrolled_university_Part time course),-0.3371
+β8 (cat__enrolled_university_no_enrollment),-0.3336
+β9 (cat__relevent_experience_Has relevent experience),-0.5551
+β10 (cat__relevent_experience_No relevent experience),-0.0918
