@@ -31,9 +31,9 @@ BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
 RANDOM_STATE = 42
 
-NUMERICAL_FEATURES = ["city_development_index", "training_hours"]
+NUMERICAL_FEATURES = ["city_development_index"]
 ORDINAL_FEATURES = ["education_level", "experience", "last_new_job", "company_size"]
-CATEGORICAL_FEATURES = ["enrolled_university", "relevent_experience", "major_discipline", "company_type"]
+CATEGORICAL_FEATURES = ["enrolled_university", "relevent_experience"]
 ALL_FEATURES = NUMERICAL_FEATURES + ORDINAL_FEATURES + CATEGORICAL_FEATURES
 
 EDU_ORDER = ["Primary School", "High School", "Graduate", "Masters", "Phd"]
@@ -83,7 +83,7 @@ def load_data():
             {"Thg10-49": "10-49", "Oct-49": "10-49", "10/49": "10-49"}
         )
 
-    drop_cols = [c for c in ["enrollee_id", "city", "gender"] if c in df.columns]
+    drop_cols = [c for c in ["enrollee_id", "city", "gender", "major_discipline", "company_type", "training_hours"] if c in df.columns]
     df_model = df.drop(columns=drop_cols).copy()
     return df, df_model, str(data_path)
 
@@ -322,8 +322,6 @@ def render_page_02(df_model: pd.DataFrame) -> None:
         with f2:
             csize_opts = sorted(df_eda["company_size"].unique().tolist())
             sel_csize = st.multiselect("Quy mô công ty (`company_size`)", csize_opts, default=csize_opts)
-            ctype_opts = sorted(df_eda["company_type"].unique().tolist())
-            sel_ctype = st.multiselect("Loại hình công ty (`company_type`)", ctype_opts, default=ctype_opts)
         with f3:
             univ_opts = sorted(df_eda["enrolled_university"].unique().tolist())
             sel_univ = st.multiselect("Tình trạng học ĐH (`enrolled_university`)", univ_opts, default=univ_opts)
@@ -335,7 +333,6 @@ def render_page_02(df_model: pd.DataFrame) -> None:
         df_eda["education_level"].isin(sel_edu)
         & df_eda["experience"].isin(sel_exp)
         & df_eda["company_size"].isin(sel_csize)
-        & df_eda["company_type"].isin(sel_ctype)
         & df_eda["enrolled_university"].isin(sel_univ)
         & df_eda["city_development_index"].between(sel_cdi[0], sel_cdi[1])
     ].copy()
@@ -344,13 +341,12 @@ def render_page_02(df_model: pd.DataFrame) -> None:
         st.warning("Không có ứng viên nào khớp với bộ lọc hiện tại. Hãy nới rộng bộ lọc ở trên.")
         return
 
-    k1, k2, k3, k4 = st.columns(4)
+    k1, k2, k3 = st.columns(3)
     leave_rate_flt = filtered["target"].mean() * 100
     base_rate = df_eda["target"].mean() * 100
     k1.metric("Số ứng viên sau lọc", f"{len(filtered):,}", f"{len(filtered) / len(df_eda) * 100:.1f}% tổng mẫu")
     k2.metric("Tỷ lệ gia nhập DN (Nhóm lọc)", f"{leave_rate_flt:.1f}%", f"{leave_rate_flt - base_rate:+.1f}% so với TB chung")
     k3.metric("CDI trung bình", f"{filtered['city_development_index'].mean():.3f}")
-    k4.metric("Giờ đào tạo trung bình", f"{filtered['training_hours'].mean():.1f} giờ")
 
     col_a, col_b = st.columns(2)
     with col_a:
@@ -428,7 +424,7 @@ def render_page_03(model: Pipeline, X_test: pd.DataFrame) -> None:
         return st.session_state[key] if key in st.session_state and st.session_state[key] is not None else fallback
 
     with st.form("candidate_prediction_form"):
-        st.subheader("Nhập thông tin hồ sơ ứng viên (10 đặc trưng)")
+        st.subheader("Nhập thông tin hồ sơ ứng viên (7 đặc trưng)")
         c1, c2 = st.columns(2)
 
         with c1:
@@ -439,13 +435,6 @@ def render_page_03(model: Pipeline, X_test: pd.DataFrame) -> None:
                 value=float(get_default("city_development_index", 0.624)),
                 step=0.001,
                 format="%.3f",
-            )
-            train_hrs = st.number_input(
-                "Số giờ đào tạo (`training_hours`)",
-                min_value=1,
-                max_value=350,
-                value=int(get_default("training_hours", 48)),
-                step=1,
             )
             edu_opts = EDU_ORDER + ["(Thiếu / Missing)"]
             def_edu = get_default("education_level", "Graduate")
@@ -468,17 +457,9 @@ def render_page_03(model: Pipeline, X_test: pd.DataFrame) -> None:
             def_univ = get_default("enrolled_university", "no_enrollment")
             univ_val = st.selectbox("Đang theo học đại học (`enrolled_university`)", univ_opts, index=univ_opts.index(def_univ) if def_univ in univ_opts else 0)
 
-            major_opts = ["STEM", "Business Degree", "Arts", "Humanities", "No Major", "Other", "(Thiếu / Missing)"]
-            def_major = get_default("major_discipline", "STEM")
-            major_val = st.selectbox("Chuyên ngành (`major_discipline`)", major_opts, index=major_opts.index(def_major) if def_major in major_opts else 0)
-
             csize_opts = ["<10", "10-49", "50-99", "100-500", "500-999", "1000-4999", "5000-9999", "10000+", "(Thiếu / Missing)"]
-            def_csize = get_default("company_size", "(Thiếu / Missing)")
-            csize_val = st.selectbox("Quy mô công ty (`company_size`)", csize_opts, index=csize_opts.index(def_csize) if def_csize in csize_opts else len(csize_opts) - 1)
-
-            ctype_opts = ["Pvt Ltd", "Funded Startup", "Early Stage Startup", "Public Sector", "NGO", "Other", "(Thiếu / Missing)"]
-            def_ctype = get_default("company_type", "(Thiếu / Missing)")
-            ctype_val = st.selectbox("Loại hình công ty (`company_type`)", ctype_opts, index=ctype_opts.index(def_ctype) if def_ctype in ctype_opts else len(ctype_opts) - 1)
+            def_csize = get_default("company_size", "50-99")
+            csize_val = st.selectbox("Quy mô công ty (`company_size`)", csize_opts, index=csize_opts.index(def_csize) if def_csize in csize_opts else 2)
 
         submitted = st.form_submit_button("Dự đoán xác suất gia nhập doanh nghiệp", type="primary", width="stretch")
 
@@ -486,15 +467,12 @@ def render_page_03(model: Pipeline, X_test: pd.DataFrame) -> None:
         clean = lambda v: np.nan if v == "(Thiếu / Missing)" else v
         input_df = pd.DataFrame([{
             "city_development_index": float(cdi_val),
-            "training_hours": int(train_hrs),
             "education_level": clean(edu_val),
             "experience": clean(exp_val),
             "last_new_job": clean(job_val),
             "relevent_experience": rel_val,
             "enrolled_university": clean(univ_val),
-            "major_discipline": clean(major_val),
             "company_size": clean(csize_val),
-            "company_type": clean(ctype_val),
         }])
 
         prob_leave = float(model.predict_proba(input_df)[0, 1])
