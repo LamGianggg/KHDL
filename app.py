@@ -191,13 +191,33 @@ def explain_single_candidate(model: Pipeline, X_sample: pd.DataFrame):
     return beta_0, z, prob, pred, table
 
 
-def plot_group_rate_bar(df: pd.DataFrame, group_col: str, label_title: str, color: str) -> alt.Chart:
+def plot_group_rate_bar(
+    df: pd.DataFrame,
+    group_col: str,
+    label_title: str,
+    color: str,
+    selectable: bool = False,
+) -> alt.Chart:
     """Vẽ biểu đồ cột ngang thể hiện tỷ lệ có gia nhập (Target = 0, %) theo nhóm phân loại."""
     agg_df = (
         df.groupby(group_col, as_index=False)
         .agg(So_luong=("target", "count"), Ty_le=("target", lambda s: round((s == 0).mean() * 100, 2)))
         .sort_values("Ty_le", ascending=False)
     )
+    if selectable:
+        pick = alt.selection_point(name="pick", fields=[group_col])
+        return (
+            alt.Chart(agg_df)
+            .mark_bar(color=color, cornerRadiusEnd=4)
+            .encode(
+                y=alt.Y(f"{group_col}:N", sort="-x", title=label_title),
+                x=alt.X("Ty_le:Q", title="Tỷ lệ có gia nhập doanh nghiệp (%)"),
+                opacity=alt.condition(pick, alt.value(1.0), alt.value(0.35)),
+                tooltip=[group_col, "So_luong", "Ty_le"],
+            )
+            .add_params(pick)
+            .properties(height=280)
+        )
     return (
         alt.Chart(agg_df)
         .mark_bar(color=color, cornerRadiusEnd=4)
@@ -328,7 +348,7 @@ def render_page_02(df_model: pd.DataFrame) -> None:
             cdi_max = float(df_eda["city_development_index"].max())
             sel_cdi = st.slider("Chỉ số phát triển thành phố (`CDI`)", cdi_min, cdi_max, (cdi_min, cdi_max), step=0.01)
 
-    filtered = df_eda[
+    base_filtered = df_eda[
         df_eda["education_level"].isin(sel_edu)
         & df_eda["experience"].isin(sel_exp)
         & df_eda["company_size"].isin(sel_csize)
@@ -336,8 +356,57 @@ def render_page_02(df_model: pd.DataFrame) -> None:
         & df_eda["city_development_index"].between(sel_cdi[0], sel_cdi[1])
     ].copy()
 
-    if filtered.empty:
+    if base_filtered.empty:
         st.warning("Không có ứng viên nào khớp với bộ lọc hiện tại. Hãy nới rộng bộ lọc ở trên.")
+        return
+
+    def _get_selected_values(widget_key: str, field: str) -> list:
+        state = st.session_state.get(widget_key)
+        if not state:
+            return []
+        sel = state.get("selection", {}) if isinstance(state, dict) else getattr(state, "selection", {})
+        items = sel.get("pick", []) if isinstance(sel, dict) else []
+        return [item[field] for item in items if isinstance(item, dict) and field in item]
+
+    def _reset_cross_filters() -> None:
+        for k in ("cf_edu_chart", "cf_csize_chart", "cf_exp_chart"):
+            st.session_state.pop(k, None)
+
+    cf_edu = _get_selected_values("cf_edu_chart", "education_level")
+    cf_csize = _get_selected_values("cf_csize_chart", "company_size")
+    cf_exp = _get_selected_values("cf_exp_chart", "experience")
+
+    def _apply_cf(df_in: pd.DataFrame, exclude: str = "") -> pd.DataFrame:
+        out = df_in
+        if exclude != "education_level" and cf_edu:
+            out = out[out["education_level"].isin(cf_edu)]
+        if exclude != "company_size" and cf_csize:
+            out = out[out["company_size"].isin(cf_csize)]
+        if exclude != "experience" and cf_exp:
+            out = out[out["experience"].isin(cf_exp)]
+        return out
+
+    filtered = _apply_cf(base_filtered)
+    active_tags = []
+    if cf_edu:
+        active_tags.append(f"Học vấn: {', '.join(map(str, cf_edu))}")
+    if cf_csize:
+        active_tags.append(f"Quy mô: {', '.join(map(str, cf_csize))}")
+    if cf_exp:
+        active_tags.append(f"Kinh nghiệm: {', '.join(map(str, cf_exp))}")
+
+    cf_bar_col1, cf_bar_col2 = st.columns([4, 1])
+    with cf_bar_col1:
+        if active_tags:
+            st.info("**Cross-filtering đang bật:** " + " | ".join(active_tags))
+        else:
+            st.caption("Mẹo: Nhấp trực tiếp vào cột hoặc điểm trên biểu đồ bên dưới để lọc chéo (Cross-filtering). Giữ Shift để chọn nhiều.")
+    with cf_bar_col2:
+        if active_tags:
+            st.button("Reset biểu đồ", on_click=_reset_cross_filters, use_container_width=True)
+
+    if filtered.empty:
+        st.warning("Không có ứng viên nào khớp với tổ hợp lựa chọn trên biểu đồ. Bấm **Reset biểu đồ** để quay lại.")
         return
 
     k1, k2, k3 = st.columns(3)
@@ -347,33 +416,58 @@ def render_page_02(df_model: pd.DataFrame) -> None:
     k2.metric("Tỷ lệ có gia nhập DN (Nhóm lọc)", f"{join_rate_flt:.1f}%", f"{join_rate_flt - base_rate:+.1f}% so với TB chung")
     k3.metric("CDI trung bình", f"{filtered['city_development_index'].mean():.3f}")
 
+    df_edu_chart = _apply_cf(base_filtered, exclude="education_level")
+    df_csize_chart = _apply_cf(base_filtered, exclude="company_size")
+    df_exp_chart = _apply_cf(base_filtered, exclude="experience")
+
     col_a, col_b = st.columns(2)
     with col_a:
         st.subheader("Tỷ lệ có gia nhập doanh nghiệp theo Học vấn")
-        st.altair_chart(plot_group_rate_bar(filtered, "education_level", "Học vấn", "#2b5c8f"), width="stretch")
+        st.altair_chart(
+            plot_group_rate_bar(df_edu_chart, "education_level", "Học vấn", "#2b5c8f", selectable=True),
+            key="cf_edu_chart",
+            on_select="rerun",
+            width="stretch",
+        )
     with col_b:
         st.subheader("Tỷ lệ có gia nhập doanh nghiệp theo Quy mô công ty")
-        st.altair_chart(plot_group_rate_bar(filtered, "company_size", "Quy mô công ty", "#d95f02"), width="stretch")
+        st.altair_chart(
+            plot_group_rate_bar(df_csize_chart, "company_size", "Quy mô công ty", "#d95f02", selectable=True),
+            key="cf_csize_chart",
+            on_select="rerun",
+            width="stretch",
+        )
 
     col_c, col_d = st.columns(2)
     with col_c:
         st.subheader("Tỷ lệ có gia nhập doanh nghiệp theo Số năm kinh nghiệm")
-        exp_agg = filtered.groupby("experience", as_index=False).agg(
+        exp_agg = df_exp_chart.groupby("experience", as_index=False).agg(
             So_luong=("target", "count"),
             Ty_le=("target", lambda s: round((s == 0).mean() * 100, 2)),
         )
         exp_sort = [e for e in EXP_ORDER if e in exp_agg["experience"].values]
-        chart_exp = (
+        pick_exp = alt.selection_point(name="pick", fields=["experience"])
+        chart_exp_line = (
             alt.Chart(exp_agg)
-            .mark_line(point=True, color="#1b9e77", strokeWidth=2.5)
+            .mark_line(color="#1b9e77", strokeWidth=2.5)
             .encode(
                 x=alt.X("experience:N", sort=exp_sort, title="Số năm kinh nghiệm"),
                 y=alt.Y("Ty_le:Q", title="Tỷ lệ có gia nhập doanh nghiệp (%)"),
+            )
+        )
+        chart_exp_pts = (
+            alt.Chart(exp_agg)
+            .mark_circle(size=90, color="#1b9e77")
+            .encode(
+                x=alt.X("experience:N", sort=exp_sort, title="Số năm kinh nghiệm"),
+                y=alt.Y("Ty_le:Q", title="Tỷ lệ có gia nhập doanh nghiệp (%)"),
+                opacity=alt.condition(pick_exp, alt.value(1.0), alt.value(0.35)),
                 tooltip=["experience", "So_luong", "Ty_le"],
             )
-            .properties(height=300)
+            .add_params(pick_exp)
         )
-        st.altair_chart(chart_exp, width="stretch")
+        chart_exp = (chart_exp_line + chart_exp_pts).properties(height=300)
+        st.altair_chart(chart_exp, key="cf_exp_chart", on_select="rerun", width="stretch")
 
     with col_d:
         st.subheader("Phân bố City Development Index theo Target")
